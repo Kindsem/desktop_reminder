@@ -12,7 +12,7 @@ class NotificationManager:
         self.timer = None
         self.popup = None
         self.test_popup = None
-        self.pending = []
+        self.shown = []
 
     def start(self):
         self.timer = self.root.after(1000, self.poll)
@@ -22,24 +22,21 @@ class NotificationManager:
 
     def poll(self):
         try:
-            due = self.database.mark_due(datetime.now())
-            if due:
-                self.notify([(row["title"], row["description"]) for row in due])
+            if self.popup is None and not self.shown:
+                due = self.database.due_reminders(datetime.now())
+                if due:
+                    entries = [(row["title"], row["description"]) for row in due]
+                    self.popup = self.show_popup(entries, "Напоминание", self.finish_reminder)
+                    self.shown = due
+            if self.shown:
+                self.database.mark_delivered(self.shown)
+                self.shown = []
                 self.on_change()
-        except sqlite3.Error:
-            # Временная блокировка базы не должна останавливать проверку сроков.
+        except (sqlite3.Error, tk.TclError):
+            # После сбоя показа повторяем попытку. После сбоя записи повторяем только запись.
             pass
         finally:
             self.start()
-
-    def notify(self, entries):
-        self.pending.extend(entries)
-        if self.popup is None:
-            self.show_pending()
-
-    def show_pending(self):
-        entries, self.pending = self.pending, []
-        self.popup = self.show_popup(entries, "Напоминание", self.finish_pending)
 
     def show_test(self):
         if self.test_popup is not None:
@@ -84,12 +81,14 @@ class NotificationManager:
         y = max(0, popup.winfo_screenheight() - popup.winfo_reqheight() - 90)
         popup.geometry(f"+{x}+{y}")
         popup.lift()
+        popup.update_idletasks()
+        if not popup.winfo_viewable():
+            close_popup()
+            raise tk.TclError("Не удалось показать всплывающее окно")
         return close_popup
 
-    def finish_pending(self):
+    def finish_reminder(self):
         self.popup = None
-        if self.pending:
-            self.show_pending()
 
     def finish_test(self):
         self.test_popup = None

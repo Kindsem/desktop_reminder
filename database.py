@@ -36,12 +36,13 @@ class ReminderDatabase:
 
     def add(self, title, description, due_at):
         with closing(self.connect()) as connection, connection:
-            connection.execute(
+            cursor = connection.execute(
                 """INSERT INTO reminders (title, description, due_at, status, created_at)
                    VALUES (?, ?, ?, ?, ?)""",
                 (title, description, int(due_at.timestamp()), WAITING,
                  int(datetime.now().timestamp())),
             )
+            return cursor.lastrowid
 
     def snapshot(self):
         with closing(self.connect()) as connection:
@@ -59,18 +60,26 @@ class ReminderDatabase:
         with closing(self.connect()) as connection, connection:
             connection.execute("DELETE FROM reminders WHERE id = ?", (reminder_id,))
 
-    def mark_due(self, now):
-        cutoff = int(now.timestamp())
-        with closing(self.connect()) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
-            due = connection.execute(
+    def due_reminders(self, now):
+        with closing(self.connect()) as connection:
+            return connection.execute(
                 """SELECT * FROM reminders WHERE status = ? AND due_at <= ?
                    ORDER BY due_at, id""",
-                (WAITING, cutoff),
+                (WAITING, int(now.timestamp())),
             ).fetchall()
-            if due:
-                connection.execute(
-                    "UPDATE reminders SET status = ? WHERE status = ? AND due_at <= ?",
-                    (OVERDUE, WAITING, cutoff),
-                )
-            return due
+
+    def mark_delivered(self, reminders):
+        with closing(self.connect()) as connection, connection:
+            connection.executemany(
+                """UPDATE reminders SET status = ?
+                   WHERE id = ? AND status = ? AND due_at = ? AND created_at = ?""",
+                ((DONE, row["id"], WAITING, row["due_at"], row["created_at"])
+                 for row in reminders),
+            )
+
+    def mark_overdue_on_startup(self, started_at):
+        with closing(self.connect()) as connection, connection:
+            connection.execute(
+                "UPDATE reminders SET status = ? WHERE status = ? AND due_at <= ?",
+                (OVERDUE, WAITING, int(started_at.timestamp())),
+            )

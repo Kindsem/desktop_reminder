@@ -133,7 +133,7 @@ class ReminderWindow:
             messagebox.showwarning("Дата и время", "Укажите время в будущем.", parent=self.root)
             return
         try:
-            self.database.add(title, self.description.get().strip(), due)
+            reminder_id = self.database.add(title, self.description.get().strip(), due)
         except sqlite3.Error as error:
             self.show_database_error(error)
             return
@@ -141,6 +141,7 @@ class ReminderWindow:
         self.description.set("")
         self.set_quick_time(5)
         self.refresh()
+        self.show_confirmation("Успех", f"Напоминание добавлено! ID: {reminder_id}")
 
     def refresh(self):
         try:
@@ -213,8 +214,11 @@ class ReminderWindow:
 
     def test_notification(self):
         self.notifications.show_test()
+        self.show_confirmation("Тест", "Тестовое уведомление отправлено!")
+
+    def show_confirmation(self, title, message):
         dialog = tk.Toplevel(self.root)
-        dialog.title("Тест")
+        dialog.title(title)
         dialog.transient(self.root)
         dialog.resizable(False, False)
         body = ttk.Frame(dialog, padding=16)
@@ -222,7 +226,7 @@ class ReminderWindow:
         ttk.Label(body, text="ⓘ", foreground="#0875c1", font=("Segoe UI", 22)).grid(
             row=0, column=0, padx=(0, 10)
         )
-        ttk.Label(body, text="Тестовое уведомление отправлено!").grid(row=0, column=1)
+        ttk.Label(body, text=message).grid(row=0, column=1)
         button = ttk.Button(body, text="ОК", command=dialog.destroy)
         button.grid(row=1, column=1, sticky="e", pady=(14, 0))
         dialog.bind("<Return>", lambda event: dialog.destroy())
